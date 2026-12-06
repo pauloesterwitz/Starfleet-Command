@@ -336,6 +336,53 @@ models:
   #
   # ttl 3600 like the other long members (cold load ~540s, same weights as the 262k member).
   # Per-member context lives in ~/.gb10/ctx/<member>; this one is set to 524288.
+  # ══ Qwen4-35B-A3B (2026-12-04), SGLang, NVFP4, MTP ═══════════════════════════════════════
+  # Two members, same launcher key family in serve-sglang.sh (flags + MTP sweep notes there):
+  #   -tp2-starfleet  = TP=2 over both Sparks (starfleet group: evicts the other TP=2 models)
+  #   -fastest-node   = one Spark, whichever has more free memory (dyn-node; memcheck refuses
+  #                     instead of OOMing while a TP=2 model holds both nodes)
+  qwen4-35b-a3b-tp2-starfleet:
+    cmd: /home/pauloesterwitz/llama-swap/ctx-env.sh qwen4-35b-a3b-tp2-starfleet /home/pauloesterwitz/llama-swap/serve-sglang.sh qwen4 --port ${PORT}
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    cmdStop: /home/pauloesterwitz/llama-swap/run-sglang-tp2-cluster.sh down
+    ttl: 900
+    useModelName: qwen4-35b-a3b-tp2
+    aliases:
+      - Qwen4-35B-A3B
+  # DP=2: one full copy on EACH Spark behind sgl-router (run-sglang-dp2.sh): requests go to the
+  # less busy Spark, prefix-cache affinity kept. Twice the concurrent throughput of one node;
+  # single-stream speed = the single-node member. Uses both Sparks, hence the starfleet group.
+  qwen4-35b-a3b-dp2-starfleet:
+    cmd: /home/pauloesterwitz/llama-swap/ctx-env.sh qwen4-35b-a3b-dp2-starfleet /home/pauloesterwitz/llama-swap/serve-sglang.sh qwen4-dp2 --port ${PORT}
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    cmdStop: /home/pauloesterwitz/llama-swap/run-sglang-dp2.sh down
+    ttl: 900
+    useModelName: qwen4-35b-a3b-dp2
+  # Forced single-Spark members (Shuttle Bay machine dropdown: Jean-Luc / Kathryn / Auto / TP2 / Both).
+  qwen4-35b-a3b-jean-luc:
+    cmd: /home/pauloesterwitz/llama-swap/ctx-env.sh qwen4-35b-a3b-jean-luc /home/pauloesterwitz/llama-swap/serve-sglang.sh qwen4-jean-luc --port ${PORT}
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    cmdStop: /home/pauloesterwitz/llama-swap/run-sglang-single.sh down
+    ttl: 900
+    useModelName: qwen4-35b-a3b-jean-luc
+  qwen4-35b-a3b-kathryn:
+    cmd: /home/pauloesterwitz/llama-swap/ctx-env.sh qwen4-35b-a3b-kathryn /home/pauloesterwitz/llama-swap/serve-sglang.sh qwen4-kathryn --port ${PORT}
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    cmdStop: /home/pauloesterwitz/llama-swap/run-sglang-single.sh down
+    ttl: 900
+    useModelName: qwen4-35b-a3b-kathryn
+  qwen4-35b-a3b-fastest-node:
+    cmd: /home/pauloesterwitz/llama-swap/ctx-env.sh qwen4-35b-a3b-fastest-node /home/pauloesterwitz/llama-swap/serve-sglang.sh qwen4-single --port ${PORT}
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    cmdStop: /home/pauloesterwitz/llama-swap/run-sglang-single.sh down
+    ttl: 900
+    useModelName: qwen4-35b-a3b-single
+
   qwen38fn-long-sglang-tp2-starfleet:
     cmd: /home/pauloesterwitz/llama-swap/ctx-env.sh qwen38fn-long-sglang-tp2-starfleet /home/pauloesterwitz/llama-swap/serve-sglang.sh qwen38fn-long --port ${PORT}
     proxy: http://127.0.0.1:${PORT}
@@ -794,6 +841,9 @@ routing:
           exclusive: false
           members:
             - qwen3.6-35b-86tps-mtp4-fastest-node
+            - qwen4-35b-a3b-fastest-node   # 2026-12-04: SGLang NVFP4, MTP, one Spark
+            - qwen4-35b-a3b-jean-luc   # 2026-12-05: forced node
+            - qwen4-35b-a3b-kathryn   # 2026-12-05: forced node
             - gemma4-26b-56tps-fastest-node
         # STARFLEET — each member occupies BOTH Sparks, so only ONE can be resident: swap:true evicts
         # the previous cluster model on switch (its teardown trap frees both nodes). exclusive:false +
@@ -813,6 +863,8 @@ routing:
             - nemotron-120b-mtp3-starfleet
             - qwenvl235-vision-starfleet
             - ds4-nvfp4-tp2   # moved here 2026-08-26 when llama-swap took over its lifecycle
+            - qwen4-35b-a3b-tp2-starfleet   # 2026-12-04: SGLang NVFP4, MTP
+            - qwen4-35b-a3b-dp2-starfleet   # 2026-12-04: one copy per Spark + sgl-router
             - qwen38fn-sglang-tp2-starfleet   # 2026-08-28: SGLang, not vLLM — occupies both Sparks
             - qwen38fn-long-sglang-tp2-starfleet   # 2026-09-20: same weights, YaRN factor 2.0, 512k, MTP K=3
             - glm53-awq-sglang-tp2-starfleet   # 2026-09-09: AWQ INT8 attention, 22.3 tok/s — the fast GLM

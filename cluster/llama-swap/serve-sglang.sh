@@ -722,7 +722,54 @@ ne; what breaks the
     CTX=${CTX_LEN:-262144}
     read -r MEMFRAC NEED MAXTOK <<< "$($LS/glm-size.py "$CTX" 79.6 2.0)"
     FLAGS="--attention-backend dsa --dsa-prefill-backend tilelang --dsa-decode-backend tilelang --moe-runner-backend auto --kv-cache-dtype bfloat16 --disable-shared-experts-fusion --reasoning-parser glm45 --tool-call-parser glm47 --max-running-requests 1 --max-mamba-cache-size 8 --cuda-graph-max-bs 4 --max-total-tokens ${MAXTOK}" ;;
-  *) echo "serve-sglang: unknown key '$KEY' (want qwen38fn|qwen38fn-long|glm53flash|glm53awq|glm53awq-long)" >&2; exit 1 ;;
+  qwen4|qwen4-single|qwen4-dp2|qwen4-jean-luc|qwen4-kathryn)
+    # Qwen4-35B-A3B (released 2026-12-04), RadixArk NVFP4 checkpoint (NVFP4 routed experts + FP8 PLE,
+    # ~44 GiB incl. the ~19 GiB n-gram PLE table). Flags = the SGLang cookbook's verified DGX Spark
+    # recipe: FP8 QSA indexer, FlashInfer Gated-DeltaNet, BF16 SSM state, PLE kept in GPU memory.
+    # Image: stock lmsysorg/sglang:qwen4-arm64 (no GB10 patch needed per the cookbook).
+    # qwen4 = TP=2 over both Sparks (run-sglang-tp2-cluster.sh); qwen4-single = one Spark, the one
+    # with more free memory (run-sglang-single.sh); qwen4-dp2 = one copy on EACH Spark behind sgl-router
+    # (run-sglang-dp2.sh), for twice the concurrent throughput. qwen4-jean-luc / qwen4-kathryn = one
+    # Spark, forced. Every non-TP2 key reads the qwen4-single arm file (same engine per Spark).
+    # MTP knobs (env): SPEC=mtp|dflash2|off, MTP_STEPS, MTP_TOPK, MTP_DRAFT. Draft tokens are capped
+    # at 4 by the QSA compress ratio (indexer_compress_ratio=4, same wall as Qwen3.8: K<=3).
+    # Defaults below = winners of ~/llama-swap/qwen4-bench (see REPORT.md there).
+    IMAGE=lmsysorg/sglang:qwen4-arm64
+    SUB=Qwen4-35B-A3B-NVFP4
+    CTX=${CTX_LEN:-262144}
+    if [ "$KEY" = qwen4 ]; then SERVED=qwen4-35b-a3b-tp2; MEMFRAC=0.60; NEED=82000
+    else SERVED=qwen4-35b-a3b-${KEY#qwen4-}; MEMFRAC=0.65; NEED=88000; fi
+    case "$KEY" in qwen4-jean-luc) export FORCE_NODE=jl ;; qwen4-kathryn) export FORCE_NODE=kathryn ;; esac
+    # Up to 1,048,576 tokens (native window). BF16 KV is ~20 KB/token here (only 10 of 40 layers are
+    # full attention, 2 KV heads x 256), so 1M = ~21 GB per copy (TP=2: half per rank). The 262k
+    # default pool at 0.65 is sized for ~1M already by that estimate; past 524,288 the fraction steps
+    # to 0.70 for headroom. UNMEASURED until the first 1M load: check max_total_num_tokens >= ctx.
+    if [ "$KEY" != qwen4 ] && [ "$CTX" -gt 524288 ]; then MEMFRAC=0.70; NEED=94000; fi
+    # Bench arms: ~/.gb10/spec/<key>.env (SPEC=.. MTP_STEPS=..) overrides the defaults for the next
+    # load, so a sweep only needs Unload/Load in Shuttle Bay. Delete the file to go back to defaults.
+    SPECKEY=qwen4-single; [ "$KEY" = qwen4 ] && SPECKEY=qwen4; [ -r "$HOME/.gb10/spec/$SPECKEY.env" ] && . "$HOME/.gb10/spec/$SPECKEY.env"
+    export SGLANG_ENV="${SPEC_ENV:-}"   # arm file: SPEC_ENV="SGLANG_X=1 ..." -> docker -e on every worker
+    # Defaults = the 2026-12-05/06 sweep winners (qwen4-bench/armbench.jsonl): 2 draft steps, adaptive
+    # steps (2 for one request, 1 from four at once), and on ONE Spark a 32k draft token map (the draft
+    # lm_head read drops from 1 GB to 134 MB). Single node 57 tok/s / 416 at 16; TP=2 66 tok/s / 424.
+    # ponytail: no token map on TP=2: init_lm_head gathers hot ids from the vocab-sharded head ->
+    # device assert at startup. Needs a per-shard gather in SGLang before it can be enabled there.
+    TMAP=$HOME/models/qwen4-tokenmap
+    if [ -z "${SPEC_EXTRA+x}" ]; then
+      SPEC_EXTRA=""; [ -r "$TMAP/adaptive.json" ] && SPEC_EXTRA="--speculative-adaptive --speculative-adaptive-config /models/qwen4-tokenmap/adaptive.json"
+      [ "$KEY" != qwen4 ] && [ -r "$TMAP/hot_32768.pt" ] && SPEC_EXTRA="--speculative-token-map /models/qwen4-tokenmap/hot_32768.pt $SPEC_EXTRA"
+    fi
+    SPEC=${SPEC:-mtp}; MTP_STEPS=${MTP_STEPS:-2}; MTP_TOPK=${MTP_TOPK:-1}; MTP_DRAFT=${MTP_DRAFT:-$((MTP_STEPS+1))}
+    case "$SPEC" in
+      # SPEC_EXTRA (arm file): extra speculative flags, e.g. lossless rejection sampling / block
+      # verification (--speculative-use-rejection-sampling --speculative-use-block-verification) or a
+      # reduced draft vocabulary (--speculative-token-map /models/qwen4-tokenmap/hot_<n>.pt).
+      mtp) SPECF="--speculative-algorithm NEXTN --speculative-num-steps $MTP_STEPS --speculative-eagle-topk $MTP_TOPK --speculative-num-draft-tokens $MTP_DRAFT ${SPEC_EXTRA:-}" ;;
+      dflash2) SPECF="--speculative-algorithm DFLASH --speculative-draft-model-path /models/Qwen4-35B-A3B-Dflash2 --speculative-dflash-block-size 8 --speculative-draft-kv-cache-dtype bf16 --speculative-use-block-verification" ;;
+      *) SPECF="" ;;
+    esac
+    FLAGS="--qsa-indexer-dtype fp8_e4m3 --linear-attn-prefill-backend flashinfer --linear-attn-decode-backend flashinfer --mamba-ssm-dtype bfloat16 --no-ple-offload-embedding --reasoning-parser qwen4 --tool-call-parser qwen4 --max-running-requests 16 $SPECF" ;;
+  *) echo "serve-sglang: unknown key '$KEY' (want qwen4|qwen4-single|qwen4-dp2|qwen4-jean-luc|qwen4-kathryn|qwen38fn|qwen38fn-long|glm53flash|glm53awq|glm53awq-long)" >&2; exit 1 ;;
 esac
 
 # MODEL_FLAGS_EXTRA: opt-in hook to append flags without editing this table (same idiom as
@@ -738,4 +785,5 @@ if [ "${DRYRUN:-0}" = 1 ]; then
   echo "key=$KEY image=$IMAGE sub=$SUB served=$SERVED need=${NEED}MB memfrac=$MEM_FRACTION ctx=$CTX_LEN port=$PORT flags=[$FLAGS]"
   exit 0
 fi
+case "$KEY" in *-single|qwen4-jean-luc|qwen4-kathryn) exec "$LS/run-sglang-single.sh" ;; *-dp2) exec "$LS/run-sglang-dp2.sh" ;; esac
 exec "$LS/run-sglang-tp2-cluster.sh"

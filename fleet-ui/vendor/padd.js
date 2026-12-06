@@ -237,11 +237,13 @@ P.on("key", () => { P.needKey(""); });
 const isImg = m => !!(m.kind && m.kind !== "llm");                         /* L699 */
 const isRerank = m => /rerank/i.test(m.id), isEmbed = m => /embed/i.test(m.id);   /* L707 */
 const KINDLBL = {image: "Image", video: "Video", judge: "Visual QA"};
-const TAG = {"jean-luc": "Jean-Luc", "kathryn": "Kathryn", "dynamic": "Auto"};   /* L673 */
+const TAG = {"jean-luc": "Jean-Luc", "kathryn": "Kathryn", "dynamic": "Auto", "tp2": "Starfleet TP2", "both": "Both Sparks"};   /* L673 */
 const TPS_IN_NAME = /-\d+(?:\.\d+)?tps(?=-|$)/;                             /* L729 */
-function modelName(id){ return id.replace(/-(jean-luc|kathryn|fastest-node|starfleet)$/, "").replace(/-tp2(?=-|$)/, "").replace(TPS_IN_NAME, ""); }
-function familyBase(m){ if(isImg(m) || m.nodes.length !== 1 || /-tp2(?=-|$)|-starfleet$/.test(m.id)) return null; return modelName(m.id); }
-const MACHINE_ORDER = ["jean-luc", "kathryn", "dynamic"];
+function modelName(id){ return id.replace(/-(jean-luc|kathryn|fastest-node|starfleet)$/, "").replace(/-[td]p2(?=-|$)/, "").replace(TPS_IN_NAME, ""); }
+/* two-Spark members join their model's row as "tp2" / "both" (-dp2) choices; same rule as fleet.html placeOf */
+const placeOf = m => m.nodes.length === 1 ? m.nodes[0] : /-dp2(?=-|$)/.test(m.id) ? "both" : "tp2";
+function familyBase(m){ if(isImg(m)) return null; return modelName(m.id); }
+const MACHINE_ORDER = ["jean-luc", "kathryn", "dynamic", "tp2", "both"];
 /* L775: one logical model deployed per node is several llama-swap members; they fold into one row with a
    machine picker. filter and machineSel are parameters here (globals on the desktop). */
 function groupModels(models, run, filter, machineSel){
@@ -249,11 +251,12 @@ function groupModels(models, run, filter, machineSel){
   for(const m of models){ const base = familyBase(m); if(base){ (byBase[base] = byBase[base] || []).push(m); } else out.push(m); }
   for(const base in byBase){
     const variants = byBase[base], byMachine = {}; let ambiguous = false;
-    for(const v of variants){ if(byMachine[v.nodes[0]]) ambiguous = true; else byMachine[v.nodes[0]] = v; }
+    for(const v of variants){ if(byMachine[placeOf(v)]) ambiguous = true; else byMachine[placeOf(v)] = v; }
     if(ambiguous || variants.length < 2){ out.push(...variants); continue; }
-    const pick = byMachine[filter] ? filter : byMachine[machineSel[base]] ? machineSel[base]
-      : variants.find(v => run[v.id]) ? variants.find(v => run[v.id]).nodes[0]
-      : variants.find(v => v.pinned) ? variants.find(v => v.pinned).nodes[0] : MACHINE_ORDER.find(n => byMachine[n]);
+    const twoSpark = ["tp2", "both"].includes(machineSel[base]) && byMachine[machineSel[base]];
+    const pick = byMachine[filter] && !twoSpark ? filter : byMachine[machineSel[base]] ? machineSel[base]
+      : variants.find(v => run[v.id]) ? placeOf(variants.find(v => run[v.id]))
+      : variants.find(v => v.pinned) ? placeOf(variants.find(v => v.pinned)) : MACHINE_ORDER.find(n => byMachine[n]);
     machineSel[base] = pick;
     const speeds = variants.map(v => v.tps).filter(t => typeof t === "number");
     const tps = speeds.length ? Math.round(speeds.reduce((a, t) => a + t, 0) / speeds.length * 10) / 10 : null;
@@ -276,7 +279,7 @@ function keep(m, run, filter, query){                                       /* L
     default: return m.nodes.includes(filter) && m.nodes.length === 1;
   }
 }
-const CTX_LADDER = [8192, 16384, 32768, 65536, 131072, 262144];            /* L965 */
+const CTX_LADDER = [8192, 16384, 32768, 65536, 131072, 262144, 524288];            /* L965 */
 function ctxTitle(m){
   if(!m.ctx_max) return "Maximum not measured yet.";
   const parts = [`Max ${m.ctx_max} tokens`];
@@ -299,7 +302,7 @@ function effortOptions(m){                                                  /* L
   if(cur !== "Default" && !opts.includes(cur)) opts.push(cur);
   return opts.map(v => [v === "Default" ? "" : v, v, v === cur]);
 }
-P.model = { isImg, isEmbed, isRerank, modelName, familyBase, groupModels, keep, ctxOptions, effortOptions, TAG, KINDLBL };
+P.model = { isImg, isEmbed, isRerank, modelName, familyBase, placeOf, groupModels, keep, ctxOptions, effortOptions, TAG, KINDLBL };
 (function selfCheck(){                                                      /* fleet.html L811, the cases that matter here */
   const llm = (id, node, tps) => ({id, kind: "llm", nodes: [node], pinned: false, tps: tps ?? null});
   const g = groupModels([llm("qwen3.6-35b-85tps-mtp4-jean-luc", "jean-luc", 85), llm("qwen3.6-35b-87tps-mtp4-kathryn", "kathryn", 87),
@@ -550,7 +553,7 @@ function world(){
     : loading[m.id] ? "loading" : busy.has(m.id) ? "working" : qpos[m.id] ? "queued" : (run[m.id] ? run[m.id].state : "stopped");
   return {s, run, qpos, loading, stOf, groups};
 }
-const place = (m, live) => isImg(m) ? (m.nodes || []).map(n => TAG[n] || n).join(", ") : m.nodes.length > 1 ? "Starfleet TP2"
+const place = (m, live) => isImg(m) ? (m.nodes || []).map(n => TAG[n] || n).join(", ") : m.nodes.length > 1 ? TAG[placeOf(m)]
   : m._family && !live ? m._family.map(n => TAG[n] || n).join(" / ") : (TAG[m.nodes[0]] || m.nodes[0] || "");
 function loadLine(l, drift){            /* fleet.html L1272: the live projection wins once there is 4 % to divide by */
   const t = l.elapsed + drift, p = l.progress, live = p >= .04 ? t * (1 - p) / p : null, left = live != null ? live : (l.eta ? l.eta - t : null);
@@ -692,8 +695,8 @@ function drawModel(){
   html += `<div class="p-read"><div><b>${m.tps ? m.tps + " t/s" : "–"}</b><span>Speed</span></div>
     <div><b>${ctx ? kfmt(ctx) : "Default"}</b><span>Context</span></div><div><b>${r && r.ttl ? Math.round(r.ttl / 60) + " min" : "–"}</b><span>Unloads in</span></div></div>
     <div class="p-lab">Machine</div><div class="p-seg">${fam
-      ? fam.map(n => `<button type="button" class="${n === m.nodes[0] ? "on" : ""}" data-act="machine" data-arg="${n}">${esc(TAG[n] || n)}</button>`).join("")
-      : `<button type="button" class="on" disabled>${m.nodes.length > 1 ? "Starfleet TP2 · both Sparks" : esc(TAG[m.nodes[0]] || m.nodes[0] || "")}</button>`}</div>`;
+      ? fam.map(n => `<button type="button" class="${n === placeOf(m) ? "on" : ""}" data-act="machine" data-arg="${n}">${esc(TAG[n] || n)}</button>`).join("")
+      : `<button type="button" class="on" disabled>${m.nodes.length > 1 ? (placeOf(m) === "both" ? "Both Sparks · full copy on each" : "Starfleet TP2 · both Sparks") : esc(TAG[m.nodes[0]] || m.nodes[0] || "")}</button>`}</div>`;
   if(m.ctx_capable) html += `<div class="p-lab">Context</div><div class="p-wrap">${ctxOptions(m).map(([v, l, on]) => H.chip({act: "ctx", arg: v, label: l, cls: on ? "set" : "", off})).join("")}</div>
     <p class="p-note" style="margin-top:2px">${esc(ctxTitle(m))}</p>`;
   if((m.effort_options || []).length) html += `<div class="p-lab">Thinking effort</div><div class="p-wrap">${effortOptions(m).map(([v, l, on]) => H.chip({act: "effort", arg: v, label: l, cls: on ? "set" : "", off})).join("")}</div>`;

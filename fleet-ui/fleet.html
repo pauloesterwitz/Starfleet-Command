@@ -736,7 +736,7 @@ document.addEventListener("click",e=>{
   if(t==="models"){ if(last) render(last); } else if(t==="ctr"||t==="ses") ctrPaint(); else defPaint();
 });
 var queuedPos={};   /* model id -> 1-based place in the load queue; declared early because render() runs before later top-level lines */
-const TAG={"jean-luc":["jl","JEAN-LUC"],"kathryn":["ka","KATHRYN"],"dynamic":["dy","AUTO"]};
+const TAG={"jean-luc":["jl","JEAN-LUC"],"kathryn":["ka","KATHRYN"],"dynamic":["dy","AUTO"],"tp2":["tp","STARFLEET TP2"],"both":["bo","BOTH SPARKS"]};
 const gb=kb=>(kb/1048576).toFixed(1);
 const busy=new Set();
 const FILTERS=["all","jean-luc","kathryn","starfleet","dynamic","live","pinned","vision","embed","rerank","speech","image"];
@@ -801,14 +801,19 @@ const TPS_IN_NAME=/-\d+(?:\.\d+)?tps(?=-|$)/;
    because that id -- not this label -- is what opencode, litellm and the ctx files address. */
 function modelName(id){
   return id.replace(/-(jean-luc|kathryn|fastest-node|starfleet)$/,"")
-           .replace(/-tp2(?=-|$)/,"").replace(TPS_IN_NAME,"");
+           .replace(/-[td]p2(?=-|$)/,"").replace(TPS_IN_NAME,"");
 }
+/* Where a member runs, as a picker value: its one node, or for a two-Spark member "tp2" (one model
+   split across both) vs "both" (-dp2: a full copy on EACH Spark, new conversations go to the less
+   busy one). Two-Spark members join their model's row as extra choices (Paul, 2026-12-05); a
+   two-Spark member with no single-node sibling still stands alone (groupModels needs >= 2). */
+const placeOf=m=>m.nodes.length===1?m.nodes[0]:/-dp2(?=-|$)/.test(m.id)?"both":"tp2";
 function familyBase(m){
-  if(isImg(m)||m.nodes.length!==1||/-tp2(?=-|$)|-starfleet$/.test(m.id)) return null;
+  if(isImg(m)) return null;
   return modelName(m.id);
 }
 const machineSel={};   // base name -> sticky machine pick across renders
-const MACHINE_ORDER=["jean-luc","kathryn","dynamic"];
+const MACHINE_ORDER=["jean-luc","kathryn","dynamic","tp2","both"];
 function setMachine(base,node){
   machineSel[base]=node;
   /* The picker keeps focus after a change, and render() skips the table while a ctxsel/effsel has
@@ -817,7 +822,7 @@ function setMachine(base,node){
   if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
   /* A node filter pill (or #jean-luc in the URL) outranks the picker in groupModels, so picking
      Kathryn while viewing Jean-Luc snapped straight back. Follow the pick instead. */
-  if(["jean-luc","kathryn","dynamic"].includes(filter)) setFilter(node); else render(last);
+  if(["jean-luc","kathryn","dynamic"].includes(filter)&&["jean-luc","kathryn","dynamic"].includes(node)) setFilter(node); else render(last);
 }
 
 /* The Node column is a picker on EVERY row, so the column reads the same way the whole way
@@ -830,12 +835,12 @@ function nodeCell(m){
   if(m._family) return `<select class="ctxsel set"
       title="Where this model runs. Pin, context, effort and load all apply to the machine picked here."
       onchange="setMachine('${m._base}',this.value)">${m._family.map(n=>
-      `<option value="${n}"${n===m.nodes[0]?" selected":""}>${lbl(n)}</option>`).join("")}</select>`;
+      `<option value="${n}"${n===placeOf(m)?" selected":""}>${lbl(n)}</option>`).join("")}</select>`;
   const tp2=m.nodes.length>1;
   return `<select class="ctxsel" disabled title="${tp2
-      ? "TP=2 — this member runs across both Sparks at once, so there is no node to pick"
+      ? (/-dp2(?=-|$)/.test(m.id)?"Both Sparks — a full copy on each; new conversations go to the less busy one, a running conversation stays put":"TP=2 — this member runs across both Sparks at once, so there is no node to pick")
       : "Only deployed on this machine, so there is nothing to pick"
-    }"><option>${tp2?"STARFLEET TP2":lbl(m.nodes[0])}</option></select>`;
+    }"><option>${tp2?lbl(placeOf(m)):lbl(m.nodes[0])}</option></select>`;
 }
 
 /* RAM column: what the model claims on the machine in its Node column (state.models[].ram_mb is {machine: MB}; fleet.py ram_fields,
@@ -866,16 +871,18 @@ function groupModels(models,run){
     for(const v of variants){
       /* Two members claiming the same machine means the base name lost something that
          really distinguishes them. Merging would hide a row, so don't: list them all. */
-      if(byMachine[v.nodes[0]]) ambiguous=true; else byMachine[v.nodes[0]]=v;
+      if(byMachine[placeOf(v)]) ambiguous=true; else byMachine[placeOf(v)]=v;
     }
     if(ambiguous||variants.length<2){ out.push(...variants); continue; }
+    /* a two-Spark pick (TP2 / Both) also lives on the machine tab being viewed: keep it */
+    const twoSpark=["tp2","both"].includes(machineSel[base])&&byMachine[machineSel[base]];
     const pick =
-      byMachine[filter] ? filter :
-      filter==="live"&&variants.find(v=>run[v.id]) ? variants.find(v=>run[v.id]).nodes[0] :
-      filter==="pinned"&&variants.find(v=>v.pinned) ? variants.find(v=>v.pinned).nodes[0] :
+      byMachine[filter]&&!twoSpark ? filter :
+      filter==="live"&&variants.find(v=>run[v.id]) ? placeOf(variants.find(v=>run[v.id])) :
+      filter==="pinned"&&variants.find(v=>v.pinned) ? placeOf(variants.find(v=>v.pinned)) :
       byMachine[machineSel[base]] ? machineSel[base] :
-      variants.find(v=>run[v.id]) ? variants.find(v=>run[v.id]).nodes[0] :
-      variants.find(v=>v.pinned) ? variants.find(v=>v.pinned).nodes[0] :
+      variants.find(v=>run[v.id]) ? placeOf(variants.find(v=>run[v.id])) :
+      variants.find(v=>v.pinned) ? placeOf(variants.find(v=>v.pinned)) :
       MACHINE_ORDER.find(n=>byMachine[n]);
     machineSel[base]=pick;
     /* One speed for the family, not the picked member's own. Both Sparks are the same
@@ -888,7 +895,7 @@ function groupModels(models,run){
       ? Math.round(speeds.reduce((a,t)=>a+t,0)/speeds.length*10)/10 : null;
     /* the twin on the other machine, when it is loaded or pinned too: the row shows one machine, never hides the other */
     const also=variants.filter(v=>v!==byMachine[pick]&&(run[v.id]||v.pinned))
-      .map(v=>`${(TAG[v.nodes[0]]||["",v.nodes[0]])[1]}: ${run[v.id]?"loaded":"pinned"}${run[v.id]&&v.pinned?", pinned":""}`);
+      .map(v=>`${(TAG[placeOf(v)]||["",placeOf(v)])[1]}: ${run[v.id]?"loaded":"pinned"}${run[v.id]&&v.pinned?", pinned":""}`);
     out.push(Object.assign({},byMachine[pick],
       {tps,_base:base,_family:MACHINE_ORDER.filter(n=>byMachine[n]),_also:also}));
   }
@@ -1086,7 +1093,7 @@ function nodeCard(name,n){
       `<u class="${ctrClass(c)}">${c}</u>`).join("")||"<u>no containers</u>"}</div></div>`;
 }
 
-const CTX_LADDER=[8192,16384,32768,65536,131072,262144];
+const CTX_LADDER=[8192,16384,32768,65536,131072,262144,524288];   /* 512K: only offered where Max is above it (Qwen4, 1M) */
 
 /* Max is whichever binds first: the checkpoint's own window, or the KV pool that
    has to hold it. Those are not the same -- Qwen3.8-Flash-Next at 262144 came up
