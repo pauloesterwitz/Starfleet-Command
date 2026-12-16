@@ -122,7 +122,7 @@ function frame(color, cls, title, main, foot){
 }
 function dismiss(){
   seq++; clearTimeout(timer); win = null; klaxon.stop();
-  A.hidden = true; A.innerHTML = ""; document.documentElement.classList.remove("p-alerting"); P.refresh();
+  A.hidden = true; A.innerHTML = ""; document.documentElement.classList.remove("p-alerting"); P.refetch();
 }
 const COUNT = cap => `<div class="p-count" role="timer"></div><div class="p-acap">${cap}</div><div class="p-abar"><i></i></div><p class="p-ahint"></p>`;
 const parts = () => [".p-count", ".p-abar i", ".p-ahint"].map(q => A.querySelector(q));
@@ -181,7 +181,7 @@ async function runRed(){
     const j = await P.api.post("/api/redalert", {}, {timeout: 0, prompt: false});
     if(me !== seq) P.toast("Red Alert complete."); else { klaxon.stop(); P.haptic("success"); report(j || {}); }
   }catch(e){ if(me !== seq) P.toast("Red Alert failed: " + e.message, "err"); else fail(m, e); }
-  P.refresh();
+  P.refetch();
 }
 /* What Red Alert stopped (fleet.html showResult): models, GPU containers per machine, orphans, dormant. */
 function report(j){
@@ -242,7 +242,7 @@ async function execute(code){
   const boot0 = P.api.get("/api/boot", {timeout: 8000}).then(j => j.boot, () => null);
   let j;
   try{ j = await P.api.post("/api/autodestruct", {code}, {timeout: 0, prompt: false}) || {}; }
-  catch(e){ if(me !== seq) P.toast("Auto Destruct failed: " + e.message, "err"); else fail(m, e); P.refresh(); return; }
+  catch(e){ if(me !== seq) P.toast("Auto Destruct failed: " + e.message, "err"); else fail(m, e); P.refetch(); return; }
   if(me !== seq){ P.toast("Auto Destruct is running. Both Sparks reboot now."); return; }
   const total = (j.jean_luc_in_s || 10) * 1000, kat = (j.kathryn_in_s || 3) * 1000, t0 = now();
   frame("red", "p-armed", m.title, COUNT("Seconds to self-destruct"), RETURN);

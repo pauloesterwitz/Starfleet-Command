@@ -90,6 +90,7 @@ function close(){
   view = ""; document.body.classList.remove("wiki");
 }
 
+P.coreBusy = () => !!(wv && wv.querySelector("#mcet"));   /* padd.js: no reload over an open page editor, which lives on while detached */
 P.screens["systems/core"] = { tab: "systems", parent: "#/systems", color: "blue", title: "Memory Core", stage: true,
   mount(el){
     if(!wv){                                     /* the component builds its DOM once: keep the element across visits */

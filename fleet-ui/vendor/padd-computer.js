@@ -360,6 +360,10 @@ async function mic(){
   };
   r.start(); voice = "rec"; btn(); P.haptic("medium");
 }
+P.compBusy = () => !!(turn || voice || ta.value.trim() || imgs.length || docs.length);   /* padd.js: no reload over this */
+let kept = "";   /* the open chat survives that reload */
+try{ kept = sessionStorage.getItem("paddChat") || ""; sessionStorage.removeItem("paddChat"); }catch(e){}
+P.beforeReload = () => { try{ if(chat) sessionStorage.setItem("paddChat", chat.id); }catch(e){} };
 P.askComputer = () => { P.go("#/computer"); if(!rec) mic(); };   /* the app's "Ask Computer" shortcut */
 
 /* ---------------------------------------------------------------- actions */
@@ -406,7 +410,7 @@ P.screens.computer = { tab: "computer", title: "Computer", color: "magenta", sta
   mount(el, arg){
     el.append(gate, log, comp); mounted = true; grow(); log.scrollTop = stuck ? log.scrollHeight : top;
     P.mdReady().catch(quiet);
-    want = arg && arg !== (chat && chat.id) ? arg : "";       /* opened in render(), once the key has been accepted */
+    want = (arg || kept) !== (chat && chat.id) ? arg || kept : ""; kept = "";       /* opened in render(), once the key has been accepted */
   },
   unmount(){ mounted = false; top = log.scrollTop; if(rec) mic(); if(!/^#\/?computer(\/|$)/.test(location.hash)) CV.stop(); },   /* another screen, not just another chat id */
   render(){

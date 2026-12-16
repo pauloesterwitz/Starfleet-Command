@@ -17,7 +17,7 @@
          a 403 that means "key" opens the key sheet and retries once; opt.prompt:false turns that off
      P.put(el, html)        replace only when changed, never under a finger or a focused field
      P.on(name, fn)         click on any [data-act=name] calls fn(data-arg, element, event)
-     P.go(hash), P.back(), P.paint(), P.refresh([sources])
+     P.go(hash), P.back(), P.paint(), P.refetch([sources]); P.refresh() is the app's pull to refresh
      P.sheet({title, sub, color, body}) -> {el, body, set(html), close()}; P.confirm({...}) -> Promise<bool>
      P.toast(text, "err"), P.haptic(style), P.run(asyncFn) (errors become a toast)
      P.hx(html)             the header's right slot; P.css(text) adds a stylesheet; P.load(url) a script or css
@@ -77,7 +77,9 @@ async function call(method, url, body, opt){
   }
   throw new ApiError(r.status, msg);
 }
-P.api = { get: (url, opt) => call("GET", url, undefined, opt), post: (url, body, opt) => call("POST", url, body === undefined ? {} : body, opt), ApiError };
+let posting = 0;
+P.api = { get: (url, opt) => call("GET", url, undefined, opt), ApiError,
+  post: async (url, body, opt) => { posting++; try{ return await call("POST", url, body === undefined ? {} : body, opt); }finally{ posting--; } } };
 P.run = async fn => { try{ return await fn(); }catch(e){ if(!(e && e.quiet)){ P.toast((e && e.message) || String(e), "err"); P.haptic("error"); } } };
 
 /* ---------------------------------------------------------------- polling
@@ -107,7 +109,32 @@ function tick(){
   for(const k in needs) if(Date.now() >= (next[k] || 0)) pull(k);
   if((P.data.state && (P.data.state.loading || []).length) || P.err.state) P.paint();   /* elapsed time counts up between polls */
 }
-P.refresh = keys => { for(const k of keys || Object.keys(needs)){ if(next[k] !== Infinity || P.key.get()) next[k] = 0; } tick(); };
+P.refetch = keys => { for(const k of keys || Object.keys(needs)){ if(next[k] !== Infinity || P.key.get()) next[k] = 0; } tick(); };
+/* Without keys this is the app's pull to refresh (the page itself calls refetch). The app never loads the document
+   again, so a pull also compares the page's files with what they were at boot and reloads if Fleet serves other
+   ones, unless a reload would throw away something the user started. */
+P.refresh = keys => { P.refetch(keys); if(!keys) update(); };
+let files = [], booted = null, checking = false;
+async function readFiles(){
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000);
+  try{ return (await Promise.all(files.map(async u => { const r = await fetch(u, {cache: "no-store", signal: ctl.signal});
+    if(r.status === 404 || r.status === 410) return "gone: " + u;          /* a deploy can drop a file */
+    if(!r.ok) throw new Error(r.status); return r.text(); }))).join("\0"); }
+  finally{ clearTimeout(tm); }
+}
+const held = () => posting || sheets.length || !$("p-alert").hidden || (P.compBusy && P.compBusy()) || (P.coreBusy && P.coreBusy())
+  || document.querySelector(".oc-sheet")
+  || [...document.querySelectorAll("textarea, input")].some(e => e.id !== "mcq" && !/^(search|range|checkbox|radio|file)$/.test(e.type) && e.value.trim() && e.value !== e.defaultValue);
+async function update(){
+  if(checking || !files.length) return;
+  checking = true;
+  try{
+    if(await readFiles() === await booted) return;
+    if(held()) P.toast("A new version is ready. Finish what you started here, then pull down again.");
+    else{ if(P.beforeReload) P.beforeReload(); location.reload(); }
+  }catch(e){}                                  /* no contact: the data refresh says so */
+  finally{ checking = false; }
+}
 
 /* ---------------------------------------------------------------- drawing */
 let ptr = null; const pending = new Map();
@@ -223,7 +250,7 @@ P.needKey = why => keyAsk || (keyAsk = new Promise(done => {
     const v = input.value.trim(); if(!v) return;
     go.disabled = true; go.textContent = "Checking...";
     const old = P.key.get(); LS.set(KEY, v);
-    try{ await call("GET", "/api/computer/models", undefined, {prompt: false, timeout: 12000}); ok = true; P.key.set(v); P.haptic("success"); s.close(); P.refresh(); }
+    try{ await call("GET", "/api/computer/models", undefined, {prompt: false, timeout: 12000}); ok = true; P.key.set(v); P.haptic("success"); s.close(); P.refetch(); }
     catch(e){ LS.set(KEY, old || null); go.disabled = false; go.textContent = "Save key";
       msg.innerHTML = H.msg(e.status === 403 && wantsKey(e.message) ? "Fleet did not accept this key." : e.message, true); P.haptic("error"); }
   };
@@ -527,7 +554,9 @@ P.boot = () => {
     try{ const r = JSON.parse(LS.get("paddRoute") || "null"); if(r && r.h && Date.now() - r.t < 30 * 60000) h = r.h; }catch(e){}
     history.replaceState(null, "", h); }
   addEventListener("hashchange", () => { if(trail.length && location.hash === trail[trail.length - 1]) trail.pop(); route(); });
-  document.addEventListener("visibilitychange", () => { if(!document.hidden) P.refresh(); });
+  document.addEventListener("visibilitychange", () => { if(!document.hidden) P.refetch(); });
+  files = [location.pathname, "/vendor/memcore.js", "/vendor/memcore.css", ...[...document.querySelectorAll('script[src^="/vendor/"], link[rel=stylesheet][href^="/vendor/"]')].map(e => e.getAttribute("src") || e.getAttribute("href"))];
+  booted = readFiles().catch(() => null);
   setInterval(tick, 1000);
   route();
   P.native("ready", {edgeToEdge: true});
