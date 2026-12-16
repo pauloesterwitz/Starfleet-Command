@@ -3,7 +3,7 @@
    cancel, a late timer or a hidden page sends nothing. All names and numbers are made up. */
 "use strict";
 const C = require("./scenes-core.js").fixtures;
-const RA = "/api/redalert", AD = "/api/autodestruct", CODE = "ALPHA-1", REPO = "https://github.com/pauloesterwitz/Starfleet";
+const RA = "/api/redalert", AD = "/api/autodestruct", CODE = "ALPHA-1", REPO = "https://github.com/pauloesterwitz/Starfleet-Command";
 const CHECK = [RA, {check: true}], FIRE = [RA, {}], AD_CHECK = [AD, {code: CODE, check: true}], AD_FIRE = [AD, {code: CODE}];
 
 const REPORT = {ok: true, unloaded: ["demo-chat-32b-starfleet", "demo-embed-small"], stopped: {"jean-luc": ["demo-engine-1"], "kathryn": ["demo-engine-2", "demo-render-1"]},

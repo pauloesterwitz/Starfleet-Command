@@ -79,13 +79,13 @@ private let helpSections: [(title: String, body: String)] = [
      """),
     ("More", """
      The full manual is the README: \
-     [github.com/pauloesterwitz/Starfleet](https://github.com/pauloesterwitz/Starfleet)
+     [github.com/pauloesterwitz/Starfleet-Command](https://github.com/pauloesterwitz/Starfleet-Command)
      """),
 ]
 
 /// The standard About panel, with the build this app was made from and the credits.
 enum AboutPanel {
-    static let repoURL = URL(string: "https://github.com/pauloesterwitz/Starfleet")!
+    static let repoURL = URL(string: "https://github.com/pauloesterwitz/Starfleet-Command")!
 
     /// The commit package.sh stamped into the bundle; nil for a `swift run` build.
     static var buildCommit: String? {
@@ -95,7 +95,7 @@ enum AboutPanel {
     }
 
     static func show() {
-        let link = "github.com/pauloesterwitz/Starfleet"
+        let link = "github.com/pauloesterwitz/Starfleet-Command"
         let credits = NSMutableAttributedString(string: """
             Watches the Starfleet cluster from the menu bar and runs it from the Fleet window.
 

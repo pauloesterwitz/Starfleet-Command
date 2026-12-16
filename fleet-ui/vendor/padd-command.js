@@ -502,7 +502,7 @@ P.on("cmd-help", () => P.sheet({title: "Help", color: "mauve", body: `<div class
   <b>Red Alert</b><p>Unloads every model and stops the GPU containers on both Sparks, after 5 seconds to cancel.</p>
   <b>Auto Destruct</b><p>Red Alert, then both Sparks reboot. It asks for the authorization code and gives 10 seconds to cancel.</p>
   <b>Updates</b><p>This interface is served by Fleet, so it updates without reinstalling the app.</p></div>`}));
-const REPO = "https://github.com/pauloesterwitz/Starfleet";
+const REPO = "https://github.com/pauloesterwitz/Starfleet-Command";
 P.on("cmd-about", () => P.sheet({title: "Starfleet Command PADD", color: "mauve", body: `
   <div class="p-facts"><span>Version</span><b>${esc(P.version)}</b><span>Fleet address</span><b class="p-sel">${esc(location.host)}</b><span>Licence</span><b>MIT</b></div>
   <a class="p-row" href="${REPO}" target="_blank" rel="noopener" data-act="cmd-ext" data-arg="${REPO}" style="--c:var(--blue)">
