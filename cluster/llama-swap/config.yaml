@@ -341,6 +341,15 @@ models:
   #   -tp2-starfleet  = TP=2 over both Sparks (starfleet group: evicts the other TP=2 models)
   #   -fastest-node   = one Spark, whichever has more free memory (dyn-node; memcheck refuses
   #                     instead of OOMing while a TP=2 model holds both nodes)
+  dsv41-flash-1214-tp2-starfleet:
+    cmd: /home/pauloesterwitz/llama-swap/ctx-env.sh dsv41-flash-1214-tp2-starfleet /home/pauloesterwitz/llama-swap/serve-dsv41.sh --port ${PORT}
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /v1/models
+    cmdStop: /home/pauloesterwitz/llama-swap/serve-dsv41.sh down
+    ttl: 900
+    useModelName: DeepSeek-V4.1-Flash-1214
+    aliases:
+      - DeepSeek-V4.1-Flash-1214
   qwen4-35b-a3b-tp2-starfleet:
     cmd: /home/pauloesterwitz/llama-swap/ctx-env.sh qwen4-35b-a3b-tp2-starfleet /home/pauloesterwitz/llama-swap/serve-sglang.sh qwen4 --port ${PORT}
     proxy: http://127.0.0.1:${PORT}
@@ -863,6 +872,7 @@ routing:
             - nemotron-120b-mtp3-starfleet
             - qwenvl235-vision-starfleet
             - ds4-nvfp4-tp2   # moved here 2026-08-26 when llama-swap took over its lifecycle
+            - dsv41-flash-1214-tp2-starfleet   # 2026-12-16: TensorFold, EXL3 2.8bpw, 1M
             - qwen4-35b-a3b-tp2-starfleet   # 2026-12-04: SGLang NVFP4, MTP
             - qwen4-35b-a3b-dp2-starfleet   # 2026-12-04: one copy per Spark + sgl-router
             - qwen38fn-sglang-tp2-starfleet   # 2026-08-28: SGLang, not vLLM — occupies both Sparks

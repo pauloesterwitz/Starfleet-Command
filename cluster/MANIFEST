@@ -59,6 +59,7 @@ cluster/llama-swap/qwen-size.py                 ~/llama-swap/qwen-size.py       
 cluster/llama-swap/speech-ctl                   ~/llama-swap/speech-ctl                        jean-luc
 cluster/llama-swap/speech-members.json          ~/llama-swap/speech-members.json               jean-luc
 cluster/llama-swap/serve-ornith-tp2.sh          ~/llama-swap/serve-ornith-tp2.sh               jean-luc
+cluster/llama-swap/serve-dsv41.sh                ~/llama-swap/serve-dsv41.sh                    jean-luc
 cluster/llama-swap/glm-size.py                  ~/llama-swap/glm-size.py                       jean-luc
 cluster/llama-swap/serve-nemcascade.sh          ~/llama-swap/serve-nemcascade.sh               jean-luc
 cluster/llama-swap/serve-kathryn.sh             ~/llama-swap/serve-kathryn.sh                  jean-luc

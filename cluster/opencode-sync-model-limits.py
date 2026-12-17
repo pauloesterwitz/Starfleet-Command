@@ -23,6 +23,7 @@ import json, os, sys
 SERVED = {
     "deepseek-v4-flash": 409600,
     "ds4-nvfp4-tp2": 32768,
+    "dsv41-flash-1214-tp2-starfleet": 1048576,
     "gemma4-26b-54tps-jean-luc": 262144,
     "gemma4-26b-56tps-fastest-node": 262144,
     "gemma4-26b-57tps-kathryn": 262144,
