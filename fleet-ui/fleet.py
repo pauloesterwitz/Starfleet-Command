@@ -3998,9 +3998,17 @@ def computer_tools(force=False):
     return _MCP_TOOLS
 
 
-def _tool_call(name, args):
-    """Run one tool: (text for the model, [image data URLs for the screen])."""
+def _wiki_caller(who):
+    """The signed `_caller` memory-core asks for (its caller.py): the wiki answers Starfleet models and Fleet's own buttons only."""
+    base = f"{who.replace('|', '_')}|{int(time.time())}"
+    return f"{base}|{hmac.new(_env_value('WIKI_MCP_TOKEN').encode(), base.encode(), hashlib.sha256).hexdigest()}"
+
+
+def _tool_call(name, args, model):
+    """Run one tool for `model`: (text for the model, [image data URLs for the screen])."""
     server = _MCP_TOOLS["tools"][name][0]
+    if server == "wiki":     # Computer runs resident llama-swap models only (computer_models), so this is always a Starfleet model
+        args = {**args, "_caller": _wiki_caller("llamaswap/" + model)}
     timeout = 900 if "deep" in name else 180
     res = _mcp(server).call("tools/call", {"name": name, "arguments": args}, timeout)
     texts, images = [], []
@@ -4023,6 +4031,7 @@ def wiki_raw(ingest=False, limit=5):
     (counts and the files not done yet); with ingest up to `limit` new files are queued as proposals, one after the other. Nothing is
     written to the wiki before a human clicks Apply on each review page."""
     args = {"path": "pending", "limit": max(1, min(int(limit or 5), 20))} if ingest else {}
+    args["_caller"] = _wiki_caller("fleet/raw-button")       # a person pressed it (behind the Starfleet key), no model asked
     res = _mcp("wiki").call("tools/call", {"name": "wiki_ingest_raw", "arguments": args}, 180)
     text = "\n".join(p.get("text") or "" for p in res.get("content") or [] if p.get("type") == "text")
     link = COMPUTER_MCP["wiki"].get("link_rewrite")     # review links: an address the browser can open
@@ -4292,7 +4301,7 @@ def _computer_turn(chat, model, vision, text, images, enabled, emit):
                           "project names, secrets or copied text.")
             else:
                 try:
-                    result, images_out = _tool_call(name, args)
+                    result, images_out = _tool_call(name, args, model)
                 except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
                     result = f"TOOL ERROR: {str(e)[:300]}"
                 if not COMPUTER_MCP[srv]["web"]:
