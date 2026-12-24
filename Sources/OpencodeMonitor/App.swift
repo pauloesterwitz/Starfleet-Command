@@ -111,7 +111,7 @@ struct HelpButton: View {
 /// the clone this build came from into the bundle (Resources/repo-path); that clone's
 /// update.sh fast-forwards main from origin, rebuilds and relaunches this app when its
 /// sources changed, and reinstalls the iPhone app when ios/ changed or its signing profile
-/// expired. It logs to
+/// has under 5 days left. It logs to
 /// ~/Library/Logs/Starfleet Command update.log. A `swift run` build has no stamp: no update.
 final class SelfUpdate: ObservableObject {
     static let shared = SelfUpdate()
@@ -178,6 +178,7 @@ final class SelfUpdate: ObservableObject {
         case 4: finish("The clone is not on main, or has commits or changes of its own: update it by hand.", failed: true)
         case 5: finish("Mac app up to date\(build); the iPhone app was not updated: see the log.", failed: true)
         case 6: finish("Another update is already running.", failed: false)
+        case 7: finish("Mac app up to date\(build); the iPhone app was installed: see the log for how long it is signed.", failed: false)
         default: finish("Update failed (exit \(status)): see the log.", failed: true)
         }
     }

@@ -65,8 +65,9 @@ private let helpSections: [(title: String, body: String)] = [
      A clone on another branch or with commits of its own is left alone. Building needs \
      Xcode in /Applications. The log is `~/Library/Logs/Starfleet Command update.log`.
      The iPhone needs to be on the cable or the same Wi-Fi for its install. With a free \
-     Apple ID its app stops opening after 7 days: **Check for Updates…** then signs and \
-     installs it again.
+     Apple ID its app stops opening after 7 days: **Check for Updates…** signs and \
+     installs it again whenever it has under 5 days of signing left, or when it cannot tell \
+     how long the installed one has. Xcode must be signed in to your Apple ID for that.
      """),
     ("When something is wrong", """
      **needs Tailscale re-auth**: click **Open sign-in page** and sign in again. Without \

@@ -6,16 +6,17 @@
 #   2. Mac: when the app's sources changed since this build, rebuilds with package.sh,
 #      swaps the bundle, quits the running app and opens the new one (whose own start
 #      then does step 3),
-#   3. iPhone: when ios/ changed since the last install, or the installed build's signing
-#      profile has expired, and signing is set up (ios/Local.xcconfig), builds the app and
-#      installs it on the iPhone that is connected now.
+#   3. iPhone: when ios/ changed since the last install, or the signing of the installed app
+#      has under 5 days left (free Apple IDs sign for 7), or that is not on record (e.g. the
+#      app came from Xcode), and signing is set up (ios/Local.xcconfig), builds the app with a
+#      fresh profile and installs it on the iPhone that is connected now.
 # The web page needs none of this: Fleet serves it fresh.
 #
 # Exit codes, for the dropdown: 0 nothing (more) to do, 3 origin not reachable, 4 the clone
 # is not on main, cannot fast-forward, or has uncommitted changes in the app's sources, 5 the
-# Mac app is up to date but the iPhone app was not updated, 6 another update is running;
-# anything else is a failure. A Mac update does not report back: it quits the app and opens
-# the new one.
+# Mac app is up to date but the iPhone app was not updated, 6 another update is running,
+# 7 the Mac app is up to date and the iPhone app was installed; anything else is a failure.
+# A Mac update does not report back: it quits the app and opens the new one.
 set -euo pipefail
 exec >>"$HOME/Library/Logs/Starfleet Command update.log" 2>&1
 echo "== $(date '+%F %T') update check"
@@ -55,19 +56,42 @@ fi
 
 # iPhone. An iOS app cannot replace itself, so the Mac installs it. The marker only moves on
 # success, so a phone that is away gets the build at a later start or check.
+#
+# A free Apple ID signs for 7 days only, and Xcode reuses a cached profile until that one has
+# expired, so a plain rebuild extends nothing. Every build here therefore drops this app's cached
+# profiles first. ios/build/renew-after (epoch seconds) says when to sign again: 5 days before the
+# new profile ends (2 days after the install, for a free ID), or 2 days from now when its end
+# cannot be read. No such file (the app came from Xcode, or ios/build was cleaned), one that does
+# not hold a plausible time, or one whose time has passed: sign and install again, even without
+# a change in ios/.
+drop_cached_profiles() {
+    local bundle f
+    bundle=$(grep -m1 -o 'PRODUCT_BUNDLE_IDENTIFIER = [^;]*' ios/Starfleet.xcodeproj/project.pbxproj || true)
+    bundle=${bundle#*= }
+    [ -n "$bundle" ] || return 0
+    for f in "$HOME/Library/MobileDevice/Provisioning Profiles"/*.mobileprovision \
+             "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/*.mobileprovision; do
+        [ -f "$f" ] || continue
+        case "$(security cms -D -i "$f" 2>/dev/null || true)" in *".${bundle}</string>"*) rm -f "$f" ;; esac
+    done
+}
+
+installed=
 install_iphone() {
-    local marker=ios/build/installed-commit since exp json device
+    local marker=ios/build/installed-commit stamp=ios/build/renew-after since due now json device exp epoch renew=
     [ -f ios/Local.xcconfig ] || { echo "iPhone: no ios/Local.xcconfig (signing team) yet, skipped"; return 0; }
     since=$(cat "$marker" 2>/dev/null || echo "$EMPTY_TREE")
-    # A free Apple ID signs for 7 days only: once the installed build's profile has expired,
-    # sign and install again without a change in ios/.
-    exp=$(security cms -D -i ios/build/Starfleet.app/embedded.mobileprovision 2>/dev/null \
-          | plutil -extract ExpirationDate raw -o - - 2>/dev/null || true)
-    if [ -n "$exp" ] && [[ "$exp" < "$(date -u +%FT%TZ)" ]]; then
-        echo "iPhone: the signing profile expired $exp, signing again"
+    now=$(date +%s)
+    due=$(cat "$stamp" 2>/dev/null || echo 0)
+    # Digits only, no leading zero (bash reads 08 as a bad octal number), at most 10 of them,
+    # and not more than 400 days ahead: anything else counts as no record.
+    case "$due" in ''|0*|*[!0-9]*) due=0 ;; esac
+    [ "${#due}" -le 10 ] && [ "$due" -le $((now + 34560000)) ] || due=0
+    if [ "$due" -eq 0 ]; then renew="no record of when the installed app was signed"
+    elif [ "$now" -ge "$due" ]; then renew="the installed app is due for a new signature"; fi
+    if [ -n "$renew" ]; then
+        echo "iPhone: $renew, signing again"
         since=$EMPTY_TREE
-        # The marker goes too, so a phone that is away now still gets it at a later run.
-        rm -rf ios/build/Starfleet.app "$marker"
     fi
     git diff --quiet "$since" HEAD -- ios 2>/dev/null && return 0
     json=$(mktemp)
@@ -88,12 +112,32 @@ PY
     rm -f "$json"
     [ -n "$device" ] || { echo "iPhone: no paired iPhone connected now (cable or Wi-Fi)"; return 1; }
     echo "iPhone: building and installing $(git rev-parse --short HEAD)"
+    # Only now, with a phone to install on: the old profile is not needed any more, and the old
+    # build must not carry it into an incremental build.
+    drop_cached_profiles
+    rm -rf ios/build/Starfleet.app
     mkdir -p ios/build
     xcodebuild -quiet -project ios/Starfleet.xcodeproj -target Starfleet -configuration Release \
-        -sdk iphoneos -allowProvisioningUpdates CONFIGURATION_BUILD_DIR="$PWD/ios/build" build \
-      && xcrun devicectl device install app --device "$device" ios/build/Starfleet.app >/dev/null \
-      && git rev-parse HEAD > "$marker" \
-      && echo "iPhone: installed"
+        -sdk iphoneos -allowProvisioningUpdates CONFIGURATION_BUILD_DIR="$PWD/ios/build" build || return 1
+    xcrun devicectl device install app --device "$device" ios/build/Starfleet.app >/dev/null || return 1
+    git rev-parse HEAD > "$marker"
+    # When does the profile that is on the phone now end? A fresh one has 7 days (free ID).
+    exp=$(security cms -D -i ios/build/Starfleet.app/embedded.mobileprovision 2>/dev/null \
+          | plutil -extract ExpirationDate raw -o - - 2>/dev/null || true)
+    epoch=$(python3 -c 'import sys, datetime as d; print(int(d.datetime.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=d.timezone.utc).timestamp()))' "$exp" 2>/dev/null || true)
+    now=$(date +%s)
+    if [ -z "$epoch" ]; then
+        echo $((now + 172800)) > "$stamp"
+        echo "iPhone: installed; when its signing ends is unknown, signing again in 2 days"
+    elif [ "$epoch" -lt $((now + 518400)) ]; then
+        echo $((now + 86400)) > "$stamp"
+        echo "iPhone: installed, but its signing profile was not renewed (ends $exp), trying again tomorrow"
+        return 1
+    else
+        echo $((epoch - 432000)) > "$stamp"
+        echo "iPhone: installed, signed until $exp"
+    fi
+    installed=1
 }
 
 # Mac. package.sh stamps the commit it built into the bundle.
@@ -102,6 +146,9 @@ if git diff --quiet "$built" HEAD -- Sources Package.swift package.sh assets pan
     echo "Mac: up to date"
     iphone=0
     install_iphone || { echo "iPhone: not updated"; iphone=5; }
+    if [ "$iphone" -eq 0 ] && [ -n "$installed" ]; then iphone=7; fi
+    # An install is worth reporting even when GitHub was not reachable this time: the next run says so.
+    [ "$iphone" -eq 7 ] && exit 7
     [ "$stuck" -ne 0 ] && exit "$stuck"
     exit "$iphone"
 fi
@@ -110,7 +157,8 @@ echo "Mac: rebuilding $(git rev-parse --short HEAD)"
 # also compiles untracked Swift files.
 dirty=$(git status --porcelain -- 'Sources/*.swift'; git status --porcelain -uno -- Sources Package.swift package.sh assets panel-theme)
 [ -z "$dirty" ] || { echo "uncommitted changes in the app's sources, not building:"; echo "$dirty"; exit 4; }
-./package.sh
+# A failed Mac build must not keep a phone app from being signed again: that has a deadline.
+./package.sh || { echo "Mac: build failed"; install_iphone || echo "iPhone: not updated"; exit 1; }
 # Everything that can fail happens while the app still runs (macOS lets a running app's
 # bundle be renamed): a failure stops the update here, with the app up and no quit-reopen
 # loop. Renames only, never a delete inside the old bundle, so the old one stays whole.

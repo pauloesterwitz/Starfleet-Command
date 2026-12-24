@@ -1764,9 +1764,13 @@ and the commit into the bundle), in the background:
    does this): when `ios/` changed since the last install, the app is built with
    `xcodebuild` and installed with `devicectl` on the paired iPhone that is on the cable
    or the same Wi-Fi now. An iOS app cannot replace itself, so the Mac does it. Needs
-   `ios/Local.xcconfig` (see above) and the iPhone paired with Xcode once. With a free
-   Apple ID the signature lasts 7 days: once the installed build's profile has expired,
-   it is signed and installed again without a change in `ios/`.
+   `ios/Local.xcconfig` (see above), Xcode signed in to your Apple ID, and the iPhone
+   paired with Xcode once. With a free Apple ID the signature lasts 7 days: when the
+   installed app has under 5 days of signing left, or when that is not on record (the
+   app came from Xcode), it is signed and installed again without a change in `ios/`.
+   Every build first drops this app's cached provisioning profiles, because Xcode reuses
+   a profile until it has expired, and the time to sign again is read from the new
+   profile (`ios/build/renew-after`). A Mac build that fails does not stop this step.
 
 One run at a time per clone, also when the app is quit and opened again during a build: a
 lock (`shlock`) that is dropped once its process is gone, and the update quits a copy
@@ -1777,6 +1781,7 @@ opened again meanwhile too. The dropdown shows how the last run ended:
 - the clone is on another branch, cannot fast-forward, or has uncommitted changes in the
   app's sources;
 - the iPhone app was not updated (phone away, or its build failed);
+- the iPhone app was installed (the log says how long it is signed);
 - another update is still running;
 - a failure.
 
